@@ -371,10 +371,11 @@ def analyze_with_gemini(reference: np.ndarray, current: np.ndarray, telemetry: d
         ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
         if not ok: raise RuntimeError("Could not encode camera image")
         images.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(encoded).decode()}})
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_KEY}"
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
     body = {"contents": [{"parts": [{"text": VISION_PROMPT + "\nTelemetry: " + str(telemetry)}, *images]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}}
-    response = requests.post(endpoint, json=body, timeout=60); response.raise_for_status()
+    # Key in a header, not the URL, so it never lands in request logs or error messages.
+    response = requests.post(endpoint, json=body, headers={"x-goog-api-key": GEMINI_KEY}, timeout=60); response.raise_for_status()
     text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
     import json
     result = json.loads(text)

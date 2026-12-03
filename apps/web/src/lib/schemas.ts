@@ -1,10 +1,8 @@
 import { z } from "zod";
 
-export const CredentialsSchema = z.object({
-  email: z.string().trim().email("Email tidak valid"),
-  password: z.string().min(8, "Password minimal 8 karakter").max(72, "Password maksimal 72 karakter"),
-});
-export type Credentials = z.infer<typeof CredentialsSchema>;
+// --- Login: passwordless, a one-time code is emailed (Supabase Auth over the project's SMTP) ---
+export const EmailSchema = z.string().trim().toLowerCase().email("Email tidak valid");
+export const OtpCodeSchema = z.string().trim().regex(/^\d{6,10}$/, "Masukkan kode angka dari email");
 
 // --- Printer setup form (columns of `printers`; the API key goes through the set_printer_credentials RPC) ---
 export const PRINTER_API_TYPES = ["octoprint", "moonraker", "bambu"] as const;
@@ -20,10 +18,15 @@ export const PrinterInputSchema = z.object({
   name: z.string().trim().min(1, "Nama wajib diisi").max(80),
   model: z.string().trim().max(80).optional(),
   api_type: z.enum(PRINTER_API_TYPES),
+  serial_number: z.string().trim().max(32).optional(),
   base_url: z.string().trim().url("URL tidak valid (contoh: https://printer.example.com)").max(300),
   webcam_url: optionalUrl,
   nozzle_diameter_mm: z.number().positive("Harus > 0").max(2).default(0.4),
   power_watts: z.number().nonnegative("Tidak boleh negatif").max(5000).default(120),
+}).superRefine((printer, ctx) => {
+  if (printer.api_type === "bambu" && !printer.serial_number) {
+    ctx.addIssue({ code: "custom", path: ["serial_number"], message: "Serial number wajib untuk koneksi Bambu LAN" });
+  }
 });
 export type PrinterInput = z.infer<typeof PrinterInputSchema>;
 

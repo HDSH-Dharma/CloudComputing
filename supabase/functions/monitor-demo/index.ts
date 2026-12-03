@@ -5,6 +5,7 @@
  * Demo only: frames come from a video played in the browser and are not stored.
  */
 import { GoogleGenAI, Type } from "@google/genai";
+import { RPC } from "../_shared/contracts.ts";
 import { VisionRequestSchema, type VisionResult, VisionResultSchema } from "../_shared/monitor/detect.ts";
 import { withRetry } from "../_shared/assistant/retry.ts";
 import { authenticate, corsHeaders, errorResponse, HttpError, json, requireEnv } from "../_shared/http.ts";
@@ -16,16 +17,9 @@ const ORIGINS = (env("CORS_ORIGINS") ?? "*").split(",").map((s) => s.trim());
 const MODEL = env("GEMINI_MODEL") ?? "gemini-3.8-flash";
 const ai = new GoogleGenAI({ apiKey: requireEnv(env, "GEMINI_API_KEY") });
 
-// shortcut: per-isolate limit, resets when the isolate restarts; move to a DB counter if this leaves demo use.
-const PER_MINUTE = 20;
-const calls = new Map<string, number[]>();
-function rateLimit(userId: string) {
-  const now = Date.now();
-  const recent = (calls.get(userId) ?? []).filter((t) => now - t < 60_000);
-  if (recent.length >= PER_MINUTE) throw new HttpError(429, "Terlalu banyak analisis, coba lagi sebentar.");
-  recent.push(now);
-  calls.set(userId, recent);
-}
+// Shares the assistant's per-user AI budget (ai_usage), so deleting data or restarts cannot reset it.
+const PER_MINUTE = 20; // a 2x-speed video asks every 5 s
+const DAILY_LIMIT = Number(env("ASSISTANT_DAILY_LIMIT") ?? 100);
 
 const PROMPT = `You watch a 3D printer (FDM) through a camera. Image 1 was taken about 10 seconds before image 2.
 Pixel motion between frames 1 s apart is MOTION (0-1, below 0.004 means nothing moved).
@@ -53,9 +47,12 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405, cors);
 
   try {
-    const { user } = await authenticate(req, SUPABASE_URL, SUPABASE_ANON_KEY);
+    const { db } = await authenticate(req, SUPABASE_URL, SUPABASE_ANON_KEY);
     const body = VisionRequestSchema.parse(await req.json());
-    rateLimit(user.id);
+    const { data: limited, error: quotaError } = await db.rpc(RPC.useAssistantQuota, { p_per_minute: PER_MINUTE, p_per_day: DAILY_LIMIT });
+    if (quotaError) throw new HttpError(500, quotaError.message);
+    if (limited === "minute") throw new HttpError(429, "Terlalu banyak analisis, coba lagi sebentar.");
+    if (limited === "day") throw new HttpError(429, `Batas ${DAILY_LIMIT} analisis AI per hari tercapai. Coba lagi besok.`);
 
     const res = await withRetry(() =>
       ai.models.generateContent({

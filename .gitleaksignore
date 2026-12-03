@@ -1,0 +1,2 @@
+# False positive: TELEGRAM_BOT_TOKEN= is empty in the example file; the rule matched the next line.
+16dedace20c79c6106724374bfa574b685926383:apps/worker/.env.example:generic-api-key:5

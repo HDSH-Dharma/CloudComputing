@@ -24,12 +24,12 @@ Owns the repo and the foundation everyone builds on. Lives in `supabase/`, `pack
 ### Maverick: Printer & monitoring pipeline
 Owns the sensor-fusion core, since it depends on his physical printer. Lives in `apps/worker/`.
 
-- [ ] Printer API integration (OctoPrint, Moonraker, or Bambu; start with one)
+- [x] Printer telemetry adapters for OctoPrint, Moonraker, and Bambu LAN MQTT
 - [ ] Secure tunnel from the local printer network to the cloud (Cloudflare Tunnel or Tailscale)
-- [ ] Polling worker: telemetry + snapshots into Supabase (tables `telemetry`, `snapshots`, bucket `snapshots`)
-- [ ] Smart Trigger: pixel-difference / SSIM check that decides when to call Gemini
-- [ ] Gemini Vision prompt (T-10 vs now + telemetry) validated with `MonitoringResultSchema`
-- [ ] Telegram bot: account linking (`/start CODE`) and warning-only alerts
+- [x] Polling worker: telemetry + snapshots into Supabase (tables `telemetry`, `snapshots`, bucket `snapshots`)
+- [x] Smart Trigger: camera alignment, pixel-difference / SSIM motion scoring, scheduled and motion-based Gemini calls
+- [x] Gemini Vision prompt (reference vs current + telemetry) validated against the monitoring result contract
+- [x] Telegram bot webhook account linking (`/start CODE`), warning alerts, configurable snapshot delivery, and optional telemetry
 - [ ] Test data: sample G-code, recorded/induced failures, real spool weigh-ins
 - [ ] Hardware setup for the final demo
 
@@ -40,9 +40,9 @@ Owns everything the user sees. Lives in `apps/web/`.
 - [x] Pages: G-code upload, spool inventory, post-print weight entry, printer setup
 - [x] Dashboard: job totals, remaining inventory, cost calculator
 - [ ] Recharts: temperature telemetry, estimated vs actual consumption, spend per day/project
-- [ ] Live monitoring view: latest snapshot, telemetry history, alert log
+- [x] Live monitoring view: latest snapshot, telemetry history, alert log
 - [ ] Chat UI for the AI Material Assistant
-- [ ] Telegram account linking UI
+- [x] Telegram account linking and notification preferences UI
 
 ### Shared interfaces
 Agreed contracts live in [`supabase/functions/_shared/contracts.ts`](supabase/functions/_shared/contracts.ts) (imported as `@filamentiq/shared`): table/view/RPC/bucket names, storage paths, the monitoring JSON (`status: normal | warning`, `confidence`, `reason`), G-code metadata, and API request/response schemas. Reference: [docs/backend.md](docs/backend.md). Changes to it are announced in the PR.
@@ -103,3 +103,7 @@ pnpm functions:serve
 - Infrastructure runbook (Supabase project, VPS/CloudPanel/PM2, GitHub secrets, branch protection): [docs/infrastructure.md](docs/infrastructure.md)
 - Team onboarding (setup, PR flow, per-person guide): [docs/onboarding.md](docs/onboarding.md)
 - Contribution rules: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## LAN camera and vision worker
+
+The worker must run on a machine that can reach the printer and optional DroidCam over the local network, and Supabase over the internet. For Bambu LAN MQTT, select `bambu`, enter the printer's `http://` LAN IP as Base URL, its LAN access code as the API key, and its serial number in printer setup. For DroidCam, set the phone's stream URL (commonly `http://PHONE-LAN-IP:4747/video`). Configure `apps/worker/.env` from its example, including the service-role key, Gemini key, and Telegram bot token. Install the requirements and run `python apps/worker/filamentiq_worker.py`. The worker reads Bambu telemetry over MQTT/TLS port 8883, stores JPEG snapshots and telemetry in Supabase, uses OpenCV ECC motion compensation, and sends scheduled or motion-triggered frame pairs to Gemini Vision. The Telegram tab lets users link their bot chat, select snapshot delivery (all polls, Gemini analyses, confident warnings only, or no photos), and optionally include telemetry. Confident Gemini warnings send a Telegram warning; photos and telemetry follow each user's preferences. Telegram is warning-only and never controls or cancels a print. Set up and deploy the Telegram webhook as described in `docs/infrastructure.md`.

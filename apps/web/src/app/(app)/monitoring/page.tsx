@@ -14,7 +14,7 @@ const TELEMETRY_COLS = "id,captured_at,state,nozzle_temp_c,nozzle_target_c,bed_t
 export default async function MonitoringPage({ searchParams }: { searchParams: Promise<{ printer?: string }> }) {
   const { printer: wanted } = await searchParams;
   const supabase = await createClient();
-  const { data: printers, error } = await supabase.from(TABLES.printers).select("id,name,model,is_active,last_seen_at").order("name").returns<PrinterRow[]>();
+  const { data: printers, error } = await supabase.from(TABLES.printers).select("id,name,model,is_active,last_seen_at,serial_number").order("name").returns<PrinterRow[]>();
   const header = <PageHeader title="Live monitoring" description="Snapshot kamera, telemetry, dan hasil analisis AI. Hanya peringatan: print tidak pernah dibatalkan otomatis." action={<Link href="/monitoring/demo" className={ghostBtn}>Demo dari video</Link>} />;
   if (error) return <div className="space-y-6">{header}<ErrorState message={error.message} /></div>;
   if (!printers?.length) return <div className="space-y-6">{header}<EmptyState title="Belum ada printer" hint="Tambahkan printer di halaman Printers untuk mulai memantau." /></div>;

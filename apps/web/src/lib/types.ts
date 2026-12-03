@@ -28,6 +28,7 @@ export type PrinterRow = {
   name: string;
   model: string | null;
   api_type: "octoprint" | "moonraker" | "bambu";
+  serial_number: string | null;
   base_url: string;
   webcam_url: string | null;
   nozzle_diameter_mm: number;
@@ -167,4 +168,19 @@ export type MonitoringEventRow = {
   alert_sent_at: string | null;
   acknowledged_at: string | null;
   created_at: string;
+};
+
+/** ai_chat_sessions — one row per conversation with the material assistant. */
+export type ChatSessionRow = { id: string; title: string | null; updated_at: string };
+
+/** ai_chat_messages — `tool_calls` is [{name,args,cached,ok,error?}] on model turns. */
+export type ChatMessageRow = { id: number; role: "user" | "model"; text: string; tool_calls: unknown };
+
+/** profiles — only the Telegram link state; the chat id itself is never rendered. */
+export type TelegramSnapshotMode = "off" | "all" | "warning" | "gemini";
+export type TelegramLinkState = {
+  telegram_chat_id: number | null;
+  telegram_linked_at: string | null;
+  telegram_snapshot_mode: TelegramSnapshotMode;
+  telegram_include_telemetry: boolean;
 };

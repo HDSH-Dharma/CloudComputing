@@ -14,6 +14,7 @@ export function PrinterForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [apiType, setApiType] = useState<(typeof PRINTER_API_TYPES)[number]>("octoprint");
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -26,6 +27,7 @@ export function PrinterForm() {
       name: f.get("name"),
       model: str(f.get("model")),
       api_type: f.get("api_type"),
+      serial_number: str(f.get("serial_number")),
       base_url: f.get("base_url"),
       webcam_url: str(f.get("webcam_url")),
       nozzle_diameter_mm: num(f.get("nozzle_diameter_mm")),
@@ -51,6 +53,7 @@ export function PrinterForm() {
       return;
     }
     formEl.reset();
+    setApiType("octoprint");
     setInfo("Printer ditambahkan dan API key tersimpan.");
   }
 
@@ -66,17 +69,20 @@ export function PrinterForm() {
         <Field label="Nama *" htmlFor="name"><input id="name" name="name" required maxLength={80} className={inputClass} /></Field>
         <Field label="Model" htmlFor="model"><input id="model" name="model" maxLength={80} className={inputClass} /></Field>
         <Field label="Tipe API *" htmlFor="api_type">
-          <select id="api_type" name="api_type" defaultValue="octoprint" className={inputClass}>
+          <select id="api_type" name="api_type" value={apiType} onChange={(event) => setApiType(event.target.value as (typeof PRINTER_API_TYPES)[number])} className={inputClass}>
             {PRINTER_API_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </Field>
-        <Field label="Base URL *" htmlFor="base_url" hint="URL tunnel yang bisa dijangkau dari server, mis. https://printer.example.com">
+        <Field label="Base URL *" htmlFor="base_url" hint={apiType === "bambu" ? "URL using the Bambu printer's LAN IP, e.g. http://192.168.1.50" : "URL tunnel yang bisa dijangkau dari server, mis. https://printer.example.com"}>
           <input id="base_url" name="base_url" type="url" required className={inputClass} />
         </Field>
         <Field label="URL webcam / DroidCam" htmlFor="webcam_url" hint="Phone and browser must be on the same Wi-Fi."><input id="webcam_url" name="webcam_url" type="url" defaultValue={DROIDCAM_DEFAULT_URL} className={inputClass} /></Field>
         <Field label="API key / access code *" htmlFor="api_key" hint="Hanya bisa ditulis, tidak bisa dibaca kembali.">
           <input id="api_key" name="api_key" type="password" autoComplete="off" required className={inputClass} />
         </Field>
+        {apiType === "bambu" && <Field label="Bambu serial number *" htmlFor="serial_number" hint="Serial printer dipakai untuk memilih topik MQTT telemetry.">
+          <input id="serial_number" name="serial_number" autoComplete="off" required maxLength={32} className={inputClass} />
+        </Field>}
         <Field label="Diameter nozzle (mm)" htmlFor="nozzle_diameter_mm"><input id="nozzle_diameter_mm" name="nozzle_diameter_mm" type="number" step="0.05" defaultValue={0.4} className={inputClass} /></Field>
         <Field label="Daya (watt)" htmlFor="power_watts" hint="Dipakai untuk menghitung biaya listrik"><input id="power_watts" name="power_watts" type="number" step="1" min="0" defaultValue={120} className={inputClass} /></Field>
       </div>

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { formatDateTime } from "@/lib/format";
 import { LINK_CODE_TTL_MS, TELEGRAM_BOT_USERNAME, botLink, startCommand } from "@/lib/telegram";
 import { FormMessage, ghostBtn, primaryBtn } from "@/components/ui";
-import type { TelegramLinkState } from "@/lib/types";
+import type { TelegramLinkState, TelegramSnapshotMode } from "@/lib/types";
 
 const card = "rounded-2xl border border-[#343b43] bg-[#232a32] p-5 shadow-[0_14px_40px_-28px_#000] sm:p-6";
 const POLL_MS = 5_000;
@@ -16,7 +16,12 @@ const mmss = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function TelegramLink({ initialLinkedAt, initiallyLinked }: { initiallyLinked: boolean; initialLinkedAt: string | null }) {
+export function TelegramLink({ initialLinkedAt, initiallyLinked, initialSnapshotMode, initialIncludeTelemetry }: {
+  initiallyLinked: boolean;
+  initialLinkedAt: string | null;
+  initialSnapshotMode: TelegramSnapshotMode;
+  initialIncludeTelemetry: boolean;
+}) {
   const [supabase] = useState(() => createClient());
   const [linked, setLinked] = useState(initiallyLinked);
   const [linkedAt, setLinkedAt] = useState(initialLinkedAt);
@@ -28,16 +33,23 @@ export function TelegramLink({ initialLinkedAt, initiallyLinked }: { initiallyLi
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [snapshotMode, setSnapshotMode] = useState<TelegramSnapshotMode>(initialSnapshotMode);
+  const [includeTelemetry, setIncludeTelemetry] = useState(initialIncludeTelemetry);
+  const [savingPreferences, setSavingPreferences] = useState(false);
 
   const expired = code != null && now >= expiresAt;
   const waiting = code != null && !expired && !linked;
 
   const checkLink = useCallback(async () => {
-    const { data, error: err } = await supabase.from(TABLES.profiles).select("telegram_chat_id,telegram_linked_at").maybeSingle<TelegramLinkState>();
+    const { data, error: err } = await supabase.from(TABLES.profiles)
+      .select("telegram_chat_id,telegram_linked_at,telegram_snapshot_mode,telegram_include_telemetry")
+      .maybeSingle<TelegramLinkState>();
     if (err) return false;
     if (data?.telegram_chat_id != null) {
       setLinked(true);
       setLinkedAt(data.telegram_linked_at);
+      setSnapshotMode(data.telegram_snapshot_mode ?? "warning");
+      setIncludeTelemetry(data.telegram_include_telemetry ?? false);
       setCode(null);
       setInfo("Telegram berhasil terhubung.");
       return true;
@@ -75,6 +87,17 @@ export function TelegramLink({ initialLinkedAt, initiallyLinked }: { initiallyLi
     setInfo("Telegram diputus. Peringatan tidak akan dikirim lagi.");
   }
 
+  async function savePreferences() {
+    setSavingPreferences(true); setError(null); setInfo(null);
+    const { error: err } = await supabase.from(TABLES.profiles).update({
+      telegram_snapshot_mode: snapshotMode,
+      telegram_include_telemetry: includeTelemetry,
+    });
+    setSavingPreferences(false);
+    if (err) { setError(err.message); return; }
+    setInfo("Preferensi notifikasi Telegram disimpan.");
+  }
+
   async function copy(text: string) {
     try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }
     catch { setError("Tidak bisa menyalin otomatis. Salin kode secara manual."); }
@@ -89,7 +112,7 @@ export function TelegramLink({ initialLinkedAt, initiallyLinked }: { initiallyLi
             <div>
               <span className="rounded-full bg-emerald-400/10 px-3 py-1 font-mono text-xs text-emerald-300">Terhubung</span>
               <h2 className="mt-3 text-xl font-semibold">Peringatan dikirim ke Telegram</h2>
-              <p className="mt-1 text-sm text-slate-400">Terhubung sejak {formatDateTime(linkedAt)}. Kamu menerima pesan saat AI mendeteksi masalah pada print.</p>
+              <p className="mt-1 text-sm text-slate-400">Terhubung sejak {formatDateTime(linkedAt)}. Peringatan dikirim saat Gemini mendeteksi kondisi tidak normal dengan keyakinan memadai.</p>
             </div>
             {confirmUnlink ? (
               <div className="flex items-center gap-2">
@@ -136,6 +159,24 @@ export function TelegramLink({ initialLinkedAt, initiallyLinked }: { initiallyLi
           )}
         </article>
       )}
+      <article className={card}>
+        <h2 className="text-xl font-semibold">Isi notifikasi</h2>
+        <p className="mt-1 text-sm text-slate-400">Peringatan teks untuk temuan Gemini tetap dikirim. Pilih kapan foto ikut dikirim.</p>
+        <label className="mt-5 block text-sm font-medium" htmlFor="telegram-snapshot-mode">Kirim snapshot</label>
+        <select id="telegram-snapshot-mode" value={snapshotMode} onChange={(event) => setSnapshotMode(event.target.value as TelegramSnapshotMode)} className="mt-2 w-full rounded-lg border border-white/10 bg-[#171c21] px-3 py-2 text-sm text-slate-100">
+          <option value="off">Tidak pernah mengirim foto</option>
+          <option value="all">Setiap snapshot (interval mengikuti worker; bisa sering)</option>
+          <option value="warning">Hanya saat Gemini mengirim peringatan</option>
+          <option value="gemini">Setiap kali frame dikirim ke Gemini</option>
+        </select>
+        <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
+          <input type="checkbox" checked={includeTelemetry} onChange={(event) => setIncludeTelemetry(event.target.checked)} className="mt-1 accent-orange-500" />
+          <span>Sertakan telemetry printer di pesan atau caption foto (status, suhu, progres, layer, sisa waktu).</span>
+        </label>
+        <button type="button" onClick={() => void savePreferences()} disabled={savingPreferences} className={`${primaryBtn} mt-5`}>
+          {savingPreferences ? "Menyimpan…" : "Simpan preferensi"}
+        </button>
+      </article>
     </div>
   );
 }

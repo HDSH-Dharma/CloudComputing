@@ -20,7 +20,7 @@ export default async function JobsPage() {
       .limit(50)
       .returns<PrintJobRow[]>(),
     supabase.from(VIEWS.spoolInventory).select("id,name,material,brand,color_name,remaining_weight_g").is("archived_at", null).order("created_at", { ascending: false }).returns<SpoolInventoryRow[]>(),
-    supabase.from(TABLES.printers).select("id,name").eq("is_active", true).order("name").returns<PrinterRow[]>(),
+    supabase.from(TABLES.printers).select("id,name,serial_number").eq("is_active", true).order("name").returns<PrinterRow[]>(),
     supabase.from(TABLES.gcodeFiles).select("id,original_filename,filament_weight_g").eq("parse_status", "parsed").order("created_at", { ascending: false }).limit(100).returns<GcodeFileRow[]>(),
   ]);
 

@@ -21,7 +21,7 @@ export default async function DashboardPage() {
     supabase.from(VIEWS.projectSpend).select("*").order("total_cost", { ascending: false }).returns<ProjectSpendRow[]>(),
     supabase.from(VIEWS.printJobCosts).select("id,name,status,job_date,est_filament_g,actual_filament_g,discrepancy_g,discrepancy_pct,is_measured,total_cost,currency").eq("is_measured", true).order("job_date", { ascending: false }).limit(8).returns<JobCostRow[]>(),
     supabase.from(TABLES.gcodeFiles).select("id,original_filename,filament_weight_g,estimated_duration_s").eq("parse_status", "parsed").order("created_at", { ascending: false }).limit(50).returns<GcodeFileRow[]>(),
-    supabase.from(TABLES.printers).select("id,name,power_watts").eq("is_active", true).order("name").returns<PrinterRow[]>(),
+    supabase.from(TABLES.printers).select("id,name,power_watts,serial_number").eq("is_active", true).order("name").returns<PrinterRow[]>(),
     supabase.from(TABLES.profiles).select("currency,electricity_rate_per_kwh").maybeSingle<ProfileSettings>(),
   ]);
   const name = userData.user?.user_metadata?.display_name || userData.user?.email?.split("@")[0] || "there";

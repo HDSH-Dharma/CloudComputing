@@ -3,7 +3,7 @@
  * Leave empty until known: the page then tells users to search for the bot by name
  * instead of showing a t.me link. A username is public, so it is safe to commit.
  */
-export const TELEGRAM_BOT_USERNAME = "";
+export const TELEGRAM_BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? "";
 
 export const LINK_CODE_TTL_MS = 15 * 60 * 1000; // matches telegram_link_tokens.expires_at default
 

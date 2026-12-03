@@ -14,7 +14,7 @@ import ssl
 import signal
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 from typing import Any, Protocol
 from urllib.parse import urlparse
@@ -41,6 +41,7 @@ MOTION_THRESHOLD = float(os.getenv("MOTION_TRIGGER_THRESHOLD", "0.12"))
 MOTION_MIN_INTERVAL = max(30, int(os.getenv("MOTION_MIN_INTERVAL_SECONDS", "60")))
 CAMERA_TIMEOUT = max(2, int(os.getenv("CAMERA_TIMEOUT_SECONDS", "10")))
 PRINTER_IDS = {value.strip() for value in os.getenv("PRINTER_IDS", "").split(",") if value.strip()}
+RETENTION_DAYS = max(1, int(os.getenv("RETENTION_DAYS", "7")))
 HEADERS = {"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"}
 STOP = False
 
@@ -66,6 +67,22 @@ def storage_upload(path: str, content: bytes) -> None:
     response = requests.post(f"{SUPABASE_URL}/storage/v1/object/snapshots/{path}", data=content,
                              headers={**HEADERS, "Content-Type": "image/jpeg", "x-upsert": "true"}, timeout=30)
     response.raise_for_status()
+
+
+def delete_old_data() -> None:
+    """Delete this worker's snapshots (files and rows) and telemetry older than RETENTION_DAYS."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)).isoformat()
+    printers = f"in.({','.join(sorted(PRINTER_IDS))})"
+    while True:
+        old = rest("GET", "snapshots", params={"printer_id": printers, "captured_at": f"lt.{cutoff}",
+                   "select": "id,storage_path", "limit": "500"}).json()
+        if not old: break
+        # Files first: if the row delete fails, the next run deletes the rows (missing files are ignored).
+        requests.delete(f"{SUPABASE_URL}/storage/v1/object/snapshots", json={"prefixes": [r["storage_path"] for r in old]},
+                        headers=HEADERS, timeout=60).raise_for_status()
+        rest("DELETE", "snapshots", params={"id": f"in.({','.join(r['id'] for r in old)})"}, headers={"Prefer": "return=minimal"})
+        log.info("Deleted %d snapshots older than %d days", len(old), RETENTION_DAYS)
+    rest("DELETE", "telemetry", params={"printer_id": printers, "captured_at": f"lt.{cutoff}"}, headers={"Prefer": "return=minimal"})
 
 
 def send_telegram(chat_id: int | str, text: str, image: bytes | None = None) -> None:
@@ -473,17 +490,26 @@ def monitor_printer(printer: dict, credentials: dict | None, state: dict, teleme
 
 def load_printers() -> list[dict]:
     params = {"is_active": "eq.true", "select": "id,owner_id,name,api_type,base_url,webcam_url,serial_number"}
-    if PRINTER_IDS:
-        params["id"] = f"in.({','.join(sorted(PRINTER_IDS))})"
+    params["id"] = f"in.({','.join(sorted(PRINTER_IDS))})"
     return rest("GET", "printers", params=params).json()
 
 
 def run() -> None:
+    # The service role bypasses RLS, so without a filter the worker would read every user's printers and credentials.
+    if not PRINTER_IDS:
+        raise SystemExit("PRINTER_IDS is empty. Set it to your own printer ID(s) in apps/worker/.env.")
     states: dict[str, dict] = {}
     telemetry_adapters: dict[str, tuple[tuple, Any]] = {}
     log.info("FilamentIQ LAN camera worker started (poll=%ss, printer filter=%s)", POLL_SECONDS,
-             ",".join(sorted(PRINTER_IDS)) if PRINTER_IDS else "all active printers")
+             ",".join(sorted(PRINTER_IDS)))
+    last_cleanup = 0.0
     while not STOP:
+        if time.time() - last_cleanup >= 3600:
+            last_cleanup = time.time()
+            try:
+                delete_old_data()
+            except Exception:
+                log.exception("Deleting old snapshots/telemetry failed; will retry in an hour")
         try:
             for printer in load_printers():
                 if STOP: break

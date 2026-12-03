@@ -29,12 +29,14 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
         run: |
           # Only send secrets that are set, so a missing one never overwrites a value with "".
           args=(CORS_ORIGINS="${CORS_ORIGINS:-*}" GEMINI_MODEL="${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}")
           [ -n "$GEMINI_API_KEY" ] && args+=(GEMINI_API_KEY="$GEMINI_API_KEY")
           [ -n "$TELEGRAM_BOT_TOKEN" ] && args+=(TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN")
+          [ -n "$TELEGRAM_WEBHOOK_SECRET" ] && args+=(TELEGRAM_WEBHOOK_SECRET="$TELEGRAM_WEBHOOK_SECRET")
           supabase secrets set --yes --project-ref "$SUPABASE_PROJECT_REF" "${args[@]}"
       - run: supabase functions deploy --use-api --yes --project-ref "$SUPABASE_PROJECT_REF"
 

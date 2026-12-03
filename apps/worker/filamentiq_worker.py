@@ -393,13 +393,32 @@ def analyze_with_gemini(reference: np.ndarray, current: np.ndarray, telemetry: d
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}}
     # Key in a header, not the URL, so it never lands in request logs or error messages.
     response = requests.post(endpoint, json=body, headers={"x-goog-api-key": GEMINI_KEY}, timeout=60); response.raise_for_status()
-    text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-    import json
+    return parse_gemini_result(response.json()["candidates"][0]["content"]["parts"][0]["text"]), GEMINI_MODEL
+
+
+def parse_gemini_result(text: str) -> dict:
+    """Validates Gemini's JSON against MonitoringResultSchema; raises ValueError otherwise."""
     result = json.loads(text)
-    if result.get("status") not in ("normal", "warning") or not isinstance(result.get("confidence"), (int, float)) or not 0 <= result["confidence"] <= 1 or not isinstance(result.get("reason"), str) or not result["reason"].strip():
+    confidence = result.get("confidence") if isinstance(result, dict) else None
+    if (not isinstance(result, dict) or result.get("status") not in ("normal", "warning")
+            or isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1
+            or not isinstance(result.get("reason"), str) or not result["reason"].strip()):
         raise ValueError("Gemini response did not match MonitoringResultSchema")
-    result["reason"] = result["reason"][:1000]
-    return result, GEMINI_MODEL
+    return {"status": result["status"], "confidence": confidence, "reason": result["reason"][:1000]}
+
+
+def analysis_due(score: float | None, now: float, last_analysis: float, last_trigger: float) -> tuple[bool, bool]:
+    """Returns (run Gemini now, this run is a motion trigger). score is None on the first frame."""
+    motion = score is not None and score >= MOTION_THRESHOLD and now - last_trigger >= MOTION_MIN_INTERVAL
+    scheduled = now - last_analysis >= ANALYSIS_SECONDS
+    return score is not None and (motion or scheduled), motion
+
+
+def telegram_plan(mode: str, result: dict | None) -> tuple[bool, bool, bool]:
+    """Returns (send a message, attach the photo, is a confident warning) for a snapshot mode."""
+    warning = bool(result and result["status"] == "warning" and result["confidence"] >= 0.7)
+    photo = mode == "all" or (mode == "gemini" and result is not None) or (mode == "warning" and warning)
+    return photo or warning, photo, warning
 
 
 def monitor_printer(printer: dict, credentials: dict | None, state: dict, telemetry_adapter: Any) -> None:
@@ -442,13 +461,10 @@ def monitor_printer(printer: dict, credentials: dict | None, state: dict, teleme
                 headers={"Prefer": "return=representation"}).json()
     snapshot_id = rows[0]["id"]
 
-    last_analysis = state.get("last_analysis", 0)
-    last_trigger = state.get("last_trigger", 0)
-    motion_trigger = score is not None and score >= MOTION_THRESHOLD and time.time()-last_trigger >= MOTION_MIN_INTERVAL
-    scheduled = time.time()-last_analysis >= ANALYSIS_SECONDS
+    due, motion_trigger = analysis_due(score, time.time(), state.get("last_analysis", 0), state.get("last_trigger", 0))
     result = None
     event_id = None
-    if state.get("previous") is not None and (motion_trigger or scheduled) and GEMINI_KEY:
+    if due and GEMINI_KEY:
         try:
             result, model = analyze_with_gemini(state.get("analysis_reference", state["previous"]), frame, telemetry)
             reference_row = state.get("analysis_reference_id")
@@ -467,11 +483,7 @@ def monitor_printer(printer: dict, credentials: dict | None, state: dict, teleme
             log.exception("Gemini analysis failed for %s", printer.get("name"))
 
     if telegram_chat_id:
-        warning = bool(result and result["status"] == "warning" and result["confidence"] >= 0.7)
-        send_photo = snapshot_mode == "all" or (snapshot_mode == "gemini" and result is not None) or (snapshot_mode == "warning" and warning)
-        should_send = send_photo or warning
-        if snapshot_mode == "all" and result is None:
-            should_send = True
+        should_send, send_photo, warning = telegram_plan(snapshot_mode, result)
         if should_send:
             message = telegram_caption(printer, result if result is not None else None, telemetry, include_telemetry)
             try:

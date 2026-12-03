@@ -74,3 +74,20 @@ JSON
 - Browser only ever gets the **anon** key. Service role key: monitoring worker / Telegram bot only.
 - Gemini and Telegram keys live only in Supabase Edge Function secrets and GitHub `production` environment.
 - If a key leaks: rotate it at the provider first, then update GitHub + `supabase secrets set`.
+
+## LAN camera and monitoring worker
+
+Run `apps/worker/filamentiq_worker.py` on a machine on the printer's LAN. A cloud VPS cannot normally route to a private phone address, so the worker needs local network access to DroidCam and outbound HTTPS access to Supabase and Google AI. Install Python 3.10 or newer, then:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\Activate.ps1
+pip install -r apps/worker/requirements.txt
+cp apps/worker/.env.example apps/worker/.env
+```
+
+Set the Supabase URL, service-role key, Gemini API key, and Telegram bot token in `apps/worker/.env` (do not commit it). Set each printer's DroidCam stream URL from the Printers page; its phone IP varies by LAN and is intentionally not hard-coded. For a Bambu LAN printer, select the `bambu` API type, enter its LAN IP as an `http://` Base URL, save its LAN access code as the API key, and provide the printer serial number. Apply pending migrations with `pnpm dlx supabase db push --remote`. The worker needs to run on a computer that can reach the printer and camera over the LAN. Run `python apps/worker/filamentiq_worker.py`. The worker supports OctoPrint, Moonraker, and Bambu LAN MQTT telemetry; Bambu local MQTT uses TLS on port 8883 and the LAN access code. It stores snapshots and normalized telemetry with the service role, uses affine ECC registration before pixel-difference scoring, and sends selected frame pairs to Gemini Vision on motion triggers or the configured schedule. It sends Telegram warnings for confident Gemini warnings and supports optional snapshot delivery (all snapshots, warning-only, every Gemini analysis, or no photos) with an optional telemetry summary. Telegram photo mode `all` sends a photo at each worker poll and can generate frequent messages. The worker never controls or stops printers.
+
+### Telegram setup
+
+Deploy `telegram-webhook` with JWT verification disabled by the checked-in Supabase config. Set `TELEGRAM_BOT_TOKEN` and a random `TELEGRAM_WEBHOOK_SECRET` as Supabase Function secrets, deploy the function, then register `https://api.telegram.org/bot<TOKEN>/setWebhook` with JSON fields `url` set to `https://<PROJECT_REF>.supabase.co/functions/v1/telegram-webhook` and `secret_token` set to the same webhook secret. Keep the bot token in the worker's private `.env` as well so it can send alerts/photos. Apply the Telegram preferences migration before using the controls in the Telegram tab. Set `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` in `apps/web/.env.local` to the bot username (without `@`) so the linking UI can link directly to it.

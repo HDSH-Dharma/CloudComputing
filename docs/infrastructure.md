@@ -42,7 +42,7 @@ Steps that need account access and cannot be done from the repo. Do them once, i
 | `SUPABASE_ACCESS_TOKEN` | supabase.com → Account → Access tokens |
 | `SUPABASE_DB_PASSWORD` | project DB password |
 | `SUPABASE_PROJECT_REF` | project ref |
-| `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN` | API keys (synced to Edge Function secrets on deploy) |
+| `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | API keys and the Telegram webhook secret (synced to Edge Function secrets on deploy) |
 | `VPS_HOST` | VPS IP address (works before DNS is ready) |
 | `VPS_USER` | the dedicated SSH user, e.g. `cc-deploy` (not the site user) |
 | `VPS_PORT` | SSH port, usually `22` |

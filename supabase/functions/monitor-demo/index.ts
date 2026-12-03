@@ -65,7 +65,8 @@ Deno.serve(async (req) => {
             { inlineData: { mimeType: "image/jpeg", data: body.after } },
           ],
         }],
-        config: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },
+        // A stalled Gemini call would otherwise leave the demo on "Menganalisis…" with no error.
+        config: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, httpOptions: { timeout: 20_000 } },
       })
     );
     let parsed: unknown;

@@ -49,7 +49,7 @@ MONITORING_STATES: dict[str, bool] = {}
 MONITORING_STATES_LOCK = Lock()
 CONTROL_TOKEN = os.getenv("MONITOR_CONTROL_TOKEN", "")
 CONTROL_ORIGINS = {value.strip() for value in os.getenv("MONITOR_CONTROL_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if value.strip()}
-MONITORING_DEFAULT_ENABLED = not CONTROL_TOKEN or os.getenv("MONITORING_START_PAUSED", "true").lower() not in ("1", "true", "yes", "on")
+MONITORING_DEFAULT_ENABLED = not CONTROL_TOKEN or os.getenv("MONITORING_START_PAUSED", "false").lower() not in ("1", "true", "yes", "on")
 
 
 class ControlHandler(BaseHTTPRequestHandler):
@@ -547,6 +547,10 @@ def monitor_printer(printer: dict, credentials: dict | None, state: dict, teleme
     result = None
     event_id = None
     if due and GEMINI_KEY:
+        # Count the attempt before the call: if Gemini or the insert fails, the next try waits for the
+        # normal interval instead of calling (and billing) Gemini on every poll.
+        state["last_analysis"] = time.time()
+        if motion_trigger: state["last_trigger"] = time.time()
         try:
             result, model = analyze_with_gemini(state.get("analysis_reference", state["previous"]), frame, telemetry)
             reference_row = state.get("analysis_reference_id")
@@ -557,10 +561,8 @@ def monitor_printer(printer: dict, credentials: dict | None, state: dict, teleme
                             headers={"Prefer": "return=representation"}).json()
             event_id = inserted[0]["id"] if inserted else None
             rest("PATCH", "snapshots", params={"id": f"eq.{snapshot_id}"}, json={"analyzed": True}, headers={"Prefer": "return=minimal"})
-            state["last_analysis"] = time.time()
             state["analysis_reference"] = frame.copy()
             state["analysis_reference_id"] = snapshot_id
-            if motion_trigger: state["last_trigger"] = time.time()
         except Exception:
             log.exception("Gemini analysis failed for %s", printer.get("name"))
 

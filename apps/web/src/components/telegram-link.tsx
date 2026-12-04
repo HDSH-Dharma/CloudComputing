@@ -37,6 +37,10 @@ export function TelegramLink({ initialLinkedAt, initiallyLinked, initialSnapshot
   const [includeTelemetry, setIncludeTelemetry] = useState(initialIncludeTelemetry);
   const [savingPreferences, setSavingPreferences] = useState(false);
 
+  // Another tab (or the bot) changed the profile and the page was refreshed: show the new values.
+  useEffect(() => { setLinked(initiallyLinked); setLinkedAt(initialLinkedAt); }, [initiallyLinked, initialLinkedAt]);
+  useEffect(() => { setSnapshotMode(initialSnapshotMode); setIncludeTelemetry(initialIncludeTelemetry); }, [initialSnapshotMode, initialIncludeTelemetry]);
+
   const expired = code != null && now >= expiresAt;
   const waiting = code != null && !expired && !linked;
 

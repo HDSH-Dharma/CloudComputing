@@ -73,12 +73,14 @@ export function MonitoringLive({ printerId, initialTelemetry, initialSnapshot, i
       .on("postgres_changes", { event: "*", schema: "public", table: TABLES.monitoringEvents, filter }, ({ new: row }) => {
         const ev = row as MonitoringEventRow;
         if (ev.id) setEvents((old) => mergeNewestFirst(old, ev, 30));
-      })
-      .subscribe((status) => {
-        setLive(status === "SUBSCRIBED");
-        if (status === "SUBSCRIBED") void refresh(); // catch up on anything missed while connecting
       });
-    return () => { void supabase.removeChannel(channel); };
+    let gone = false;
+    // Join with the user's token; joining before it loads subscribes as anon, and RLS then hides every row.
+    void supabase.realtime.setAuth().then(() => gone || channel.subscribe((status) => {
+      setLive(status === "SUBSCRIBED");
+      if (status === "SUBSCRIBED") void refresh(); // catch up on anything missed while connecting
+    }));
+    return () => { gone = true; void supabase.removeChannel(channel); };
   }, [supabase, printerId, refresh]);
 
   // Fallback while realtime is down; with realtime up, only the clock ticks for the "stale" badge.

@@ -89,16 +89,14 @@ export function TelegramLink({ initialLinkedAt, initiallyLinked, initialSnapshot
 
   async function savePreferences() {
     setSavingPreferences(true); setError(null); setInfo(null);
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
-    if (userError || !user) {
-      setSavingPreferences(false);
-      setError(userError?.message ?? "Sign in again to save Telegram preferences.");
-      return;
-    }
-    const { error: err } = await supabase.from(TABLES.profiles).update({
-      telegram_snapshot_mode: snapshotMode,
-      telegram_include_telemetry: includeTelemetry,
-    }).eq("id", user.id);
+    const { data: { user } } = await supabase.auth.getUser();
+    // Supabase rejects an UPDATE without a filter; RLS alone does not count as one.
+    const { error: err } = user
+      ? await supabase.from(TABLES.profiles).update({
+        telegram_snapshot_mode: snapshotMode,
+        telegram_include_telemetry: includeTelemetry,
+      }).eq("id", user.id)
+      : { error: { message: "Sesi habis. Silakan masuk lagi." } };
     setSavingPreferences(false);
     if (err) { setError(err.message); return; }
     setInfo("Preferensi notifikasi Telegram disimpan.");

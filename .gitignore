@@ -9,3 +9,8 @@ coverage/
 .DS_Store
 supabase/.branches
 supabase/.temp
+
+# Python worker
+__pycache__/
+.pytest_cache/
+.ruff_cache/

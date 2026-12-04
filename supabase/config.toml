@@ -59,5 +59,8 @@ verify_jwt = true
 [functions.assistant-chat]
 verify_jwt = true
 
+[functions.monitor-demo]
+verify_jwt = true
+
 [functions.telegram-webhook]
 verify_jwt = false

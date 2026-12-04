@@ -19,6 +19,8 @@ Owns the repo and the foundation everyone builds on. Lives in `supabase/`, `pack
 - [x] G-code upload and parser (filament length/weight, duration, temperatures, layer height): `gcode-parse`
 - [x] Filament ledger: spool registration, weigh-ins, discrepancy vs estimate, cost views
 - [x] AI Material Usage Assistant backend: Gemini function calling, DB tools, step limit, result reuse, retries: `assistant-chat`
+- [x] Per-user AI quota (`use_assistant_quota`, shared by the assistant and the video demo)
+- [x] Video detection demo backend: `monitor-demo` (Gemini Vision on two frames, 20 s timeout)
 - [ ] Phase 4: hardening, RLS audit, deployment fixes; help with chart queries if Flabianos is overloaded
 
 ### Maverick: Printer & monitoring pipeline
@@ -30,6 +32,8 @@ Owns the sensor-fusion core, since it depends on his physical printer. Lives in 
 - [x] Smart Trigger: camera alignment, pixel-difference / SSIM motion scoring, scheduled and motion-based Gemini calls
 - [x] Gemini Vision prompt (reference vs current + telemetry) validated against the monitoring result contract
 - [x] Telegram bot webhook account linking (`/start CODE`), warning alerts, configurable snapshot delivery, and optional telemetry
+- [x] Worker safety: required `PRINTER_IDS`, Gemini key in a header, hourly cleanup of old snapshots/telemetry
+- [x] Worker unit tests (pytest) and a Python CI job
 - [ ] Test data: sample G-code, recorded/induced failures, real spool weigh-ins
 - [ ] Hardware setup for the final demo
 
@@ -39,9 +43,10 @@ Owns everything the user sees. Lives in `apps/web/`.
 - [x] Next.js app shell, Tailwind, auth pages, supabase-js integration
 - [x] Pages: G-code upload, spool inventory, post-print weight entry, printer setup
 - [x] Dashboard: job totals, remaining inventory, cost calculator
-- [ ] Recharts: temperature telemetry, estimated vs actual consumption, spend per day/project
+- [x] Recharts: temperature telemetry, estimated vs actual consumption, spend per day/project
 - [x] Live monitoring view: latest snapshot, telemetry history, alert log
-- [ ] Chat UI for the AI Material Assistant
+- [x] Chat UI for the AI Material Assistant
+- [x] Video detection demo page (`/monitoring/demo`): motion algorithm in the browser + Gemini every 10 s
 - [x] Telegram account linking and notification preferences UI
 
 ### Shared interfaces
@@ -62,6 +67,8 @@ Browser (Next.js on Domainesia VPS, PM2) ──supabase-js──► Supabase Pos
         │                                                        ▲
         └── POST /functions/v1/gcode-parse ──────────────────────┤  (runs as the user, RLS applies)
         └── POST /functions/v1/assistant-chat ── Gemini ◄─tools──┘
+        └── POST /functions/v1/monitor-demo ── Gemini Vision (video demo, frames not stored)
+Telegram ──► /functions/v1/telegram-webhook (/start CODE links the chat)
 Printer (OctoPrint/Moonraker/Bambu) ──tunnel──► monitoring worker ──service role──► telemetry / snapshots / monitoring_events
                                                         └── Gemini Vision (T-10 vs now) ──► Telegram (warning only)
 ```
@@ -80,8 +87,13 @@ supabase/
       assistant/           Gemini function-calling loop, tools, retry, result cache
     gcode-parse/           Edge Function: parse an uploaded G-code file
     assistant-chat/        Edge Function: AI Material Usage Assistant
+    monitor-demo/          Edge Function: Gemini Vision for the browser video demo
+    telegram-webhook/      Edge Function: Telegram bot account linking
+apps/
+  web/                     Next.js frontend (deployed to the VPS with PM2)
+  worker/                  Python LAN worker: camera, printer telemetry, Gemini Vision, Telegram alerts (+ pytest tests)
 packages/shared/           `@filamentiq/shared` — import contracts/parser/ledger from Next.js or the worker
-tests/                     vitest unit tests (parser, ledger, assistant loop)
+tests/                     vitest unit tests (parser, ledger, assistant loop, quota, auth, detection, realtime)
 docs/                      backend reference + infrastructure runbook
 ```
 
@@ -99,6 +111,15 @@ cp supabase/functions/.env.example supabase/functions/.env   # add GEMINI_API_KE
 pnpm functions:serve
 ```
 
+Worker tests (Python 3.10+):
+
+```bash
+pip install -r apps/worker/requirements.txt pytest
+pytest apps/worker
+```
+
+CI runs on every PR: typecheck, vitest and build; Deno check of the Edge Functions; ruff and pytest for the worker; a migration reset and SQL lint; and a gitleaks secret scan. Merging to `main` deploys migrations, Edge Functions and secrets to Supabase, then rebuilds the site on the VPS.
+
 - Backend reference for teammates (tables, RPCs, Edge Function contracts): [docs/backend.md](docs/backend.md)
 - Infrastructure runbook (Supabase project, VPS/CloudPanel/PM2, GitHub secrets, branch protection): [docs/infrastructure.md](docs/infrastructure.md)
 - Team onboarding (setup, PR flow, per-person guide): [docs/onboarding.md](docs/onboarding.md)
@@ -106,4 +127,6 @@ pnpm functions:serve
 
 ## LAN camera and vision worker
 
-The worker must run on a machine that can reach the printer and optional DroidCam over the local network, and Supabase over the internet. For Bambu LAN MQTT, select `bambu`, enter the printer's `http://` LAN IP as Base URL, its LAN access code as the API key, and its serial number in printer setup. For DroidCam, set the phone's stream URL (commonly `http://PHONE-LAN-IP:4747/video`). Configure `apps/worker/.env` from its example, including the service-role key, Gemini key, and Telegram bot token. Install the requirements and run `python apps/worker/filamentiq_worker.py`. The worker reads Bambu telemetry over MQTT/TLS port 8883, stores JPEG snapshots and telemetry in Supabase, uses OpenCV ECC motion compensation, and sends scheduled or motion-triggered frame pairs to Gemini Vision. The Telegram tab lets users link their bot chat, select snapshot delivery (all polls, Gemini analyses, confident warnings only, or no photos), and optionally include telemetry. Confident Gemini warnings send a Telegram warning; photos and telemetry follow each user's preferences. Telegram is warning-only and never controls or cancels a print. Set up and deploy the Telegram webhook as described in `docs/infrastructure.md`.
+The worker must run on a machine that can reach the printer and optional DroidCam over the local network, and Supabase over the internet. For Bambu LAN MQTT, select `bambu`, enter the printer's `http://` LAN IP as Base URL, its LAN access code as the API key, and its serial number in printer setup. For DroidCam, set the phone's stream URL (commonly `http://PHONE-LAN-IP:4747/video`). Configure `apps/worker/.env` from its example, including the service-role key, Gemini key, Telegram bot token, and `PRINTER_IDS` (your own printer IDs; the worker refuses to start without it, because the service role bypasses RLS). Every hour the worker deletes snapshots and telemetry of those printers older than `RETENTION_DAYS` (default 7). Install the requirements and run `python apps/worker/filamentiq_worker.py`. The worker reads Bambu telemetry over MQTT/TLS port 8883, stores JPEG snapshots and telemetry in Supabase, uses OpenCV ECC motion compensation, and sends scheduled or motion-triggered frame pairs to Gemini Vision. The Telegram tab lets users link their bot chat, select snapshot delivery (all polls, Gemini analyses, confident warnings only, or no photos), and optionally include telemetry. Confident Gemini warnings send a Telegram warning; photos and telemetry follow each user's preferences. Telegram is warning-only and never controls or cancels a print. Set up and deploy the Telegram webhook as described in `docs/infrastructure.md`. The production bot is `@FilamentIQPrintWatchbot`.
+
+No printer at hand? Open **Monitoring → Demo dari video** and pick a printer video: the browser detects motion and stalls, and Gemini classifies frames every 10 s. The video is not uploaded.

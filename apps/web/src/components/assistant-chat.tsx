@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { EDGE_FUNCTIONS, TABLES, type AssistantChatResponse, type ToolCallTrace } from "@filamentiq/shared";
@@ -39,6 +39,10 @@ export function AssistantChat({ initialSessions = [], initialSessionId, initialM
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const textarea = useRef<HTMLTextAreaElement>(null);
+
+  // A refresh (e.g. a message sent from another tab) brings new server data; adopt it unless a reply is pending.
+  useEffect(() => { if (!busy) setSessions(initialSessions); }, [initialSessions]);
+  useEffect(() => { if (!busy && initialSessionId === sessionId) setMessages(initialMessages); }, [initialMessages]);
 
   async function send(text: string) {
     const message = text.trim();

@@ -44,9 +44,12 @@ Deno.serve(async (req) => {
       p_chat_id: chatId,
     });
     if (error) throw error;
+    // The code is used up now. A 500 here would make Telegram resend the update, and the retry
+    // would tell an already linked user "invalid code", so a failed reply is only logged.
     await reply(chatId, ownerId
       ? "FilamentIQ is connected. You'll receive print warnings here. This bot only sends alerts; it never controls or stops your printer."
-      : "That FilamentIQ link code is invalid or expired. Create a new code in the app's Telegram tab.");
+      : "That FilamentIQ link code is invalid or expired. Create a new code in the app's Telegram tab.")
+      .catch((e) => console.error("Telegram reply failed after linking", e));
     return new Response("ok");
   } catch (error) {
     console.error("Telegram webhook failed", error);

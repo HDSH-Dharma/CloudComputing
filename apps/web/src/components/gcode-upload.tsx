@@ -9,7 +9,7 @@ import type { GcodeFileRow } from "@/lib/types";
 import { GcodeMetadata, GcodeStatusBadge } from "./gcode-metadata";
 import { FormMessage } from "./ui";
 
-const MAX_BYTES = 200 * 1024 * 1024; // matches the `gcode` bucket limit
+const MAX_BYTES = 100 * 1024 * 1024; // matches the `gcode` bucket limit (migration 20261204000003)
 const EXT = /\.(gcode|gco|g)$/i;
 
 type Phase = "idle" | "uploading" | "parsing";
@@ -27,7 +27,7 @@ export function GcodeUpload() {
     setResult(null);
     if (!EXT.test(file.name)) return setError("Hanya file .gcode, .gco, atau .g yang didukung.");
     if (file.size === 0) return setError("File kosong.");
-    if (file.size > MAX_BYTES) return setError("Ukuran file maksimal 200 MB.");
+    if (file.size > MAX_BYTES) return setError("Ukuran file maksimal 100 MB.");
 
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -86,7 +86,7 @@ export function GcodeUpload() {
         <span className="font-medium">
           {phase === "uploading" ? "Mengunggah…" : phase === "parsing" ? "Membaca metadata G-code…" : "Pilih atau seret file G-code ke sini"}
         </span>
-        <span className="text-xs text-stone-500">.gcode, .gco, .g · maks 200 MB</span>
+        <span className="text-xs text-stone-500">.gcode, .gco, .g · maks 100 MB</span>
         <input
           ref={inputRef}
           id="gcode-file"

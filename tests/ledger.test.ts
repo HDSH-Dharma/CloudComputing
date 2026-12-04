@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateConsumption,
   computeCost,
-  computeUsage,
   densityFor,
   discrepancyReport,
   filamentGramsToMm,
@@ -41,18 +40,6 @@ describe("filament math", () => {
     expect(densityFor("petg")).toBe(1.27);
     expect(densityFor("PLA Silk")).toBe(1.24);
     expect(densityFor(null)).toBe(1.24);
-  });
-});
-
-describe("computeUsage", () => {
-  it("computes actual usage and discrepancy vs estimate", () => {
-    expect(computeUsage(650, 636.8, 11.69)).toEqual({ actualG: 13.2, discrepancyG: 1.51, discrepancyPct: 12.92 });
-  });
-  it("clamps tiny negative readings (scale noise) to zero", () => {
-    expect(computeUsage(500, 501).actualG).toBe(0);
-  });
-  it("rejects a spool that got clearly heavier", () => {
-    expect(() => computeUsage(500, 520)).toThrow(RangeError);
   });
 });
 

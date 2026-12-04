@@ -46,31 +46,6 @@ export function filamentGramsToMm(grams: number, diameterMm = DEFAULT_DIAMETER_M
   return (grams * 1000) / densityGcm3 / (Math.PI * r * r);
 }
 
-/** What the scale shows minus the empty spool. */
-export const netWeight = (grossG: number, tareG: number) => grossG - tareG;
-
-export interface UsageResult {
-  actualG: number;
-  /** actual - estimate (positive = used more than the slicer predicted) */
-  discrepancyG: number | null;
-  discrepancyPct: number | null;
-}
-
-/** Actual usage from before/after net weights, plus discrepancy vs the G-code estimate. */
-export function computeUsage(beforeNetG: number, afterNetG: number, estimatedG?: number | null, toleranceG = 2): UsageResult {
-  const used = beforeNetG - afterNetG;
-  if (used < -toleranceG) {
-    throw new RangeError(`Spool got heavier (before ${beforeNetG} g, after ${afterNetG} g)`);
-  }
-  const actualG = round(Math.max(used, 0));
-  if (estimatedG == null) return { actualG, discrepancyG: null, discrepancyPct: null };
-  return {
-    actualG,
-    discrepancyG: round(actualG - estimatedG),
-    discrepancyPct: estimatedG > 0 ? round(((actualG - estimatedG) / estimatedG) * 100) : null,
-  };
-}
-
 export const pricePerGram = (price: number, initialNetWeightG: number) => (initialNetWeightG > 0 ? price / initialNetWeightG : 0);
 
 export interface CostInput {

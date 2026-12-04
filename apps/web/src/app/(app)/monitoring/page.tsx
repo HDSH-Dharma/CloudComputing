@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { TABLES } from "@filamentiq/shared";
 import { MonitoringLive } from "@/components/monitoring-live";
+import { MonitoringControls } from "@/components/monitoring-controls";
 import { EmptyState, ErrorState, PageHeader } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
@@ -35,6 +36,7 @@ export default async function MonitoringPage({ searchParams }: { searchParams: P
         <span className="ml-auto text-xs text-slate-500">Terakhir terlihat: {formatDateTime(printer.last_seen_at)}</span>
       </div>
       {loadError && <ErrorState message={loadError} />}
+      <MonitoringControls printerId={printer.id} printerName={printer.name} />
       <MonitoringLive key={printer.id} printerId={printer.id} initialTelemetry={[...(t.data ?? [])].reverse()} initialSnapshot={s.data?.[0] ?? null} initialEvents={e.data ?? []} />
     </div>
   );

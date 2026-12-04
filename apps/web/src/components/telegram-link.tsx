@@ -89,10 +89,16 @@ export function TelegramLink({ initialLinkedAt, initiallyLinked, initialSnapshot
 
   async function savePreferences() {
     setSavingPreferences(true); setError(null); setInfo(null);
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
+      setSavingPreferences(false);
+      setError(userError?.message ?? "Sign in again to save Telegram preferences.");
+      return;
+    }
     const { error: err } = await supabase.from(TABLES.profiles).update({
       telegram_snapshot_mode: snapshotMode,
       telegram_include_telemetry: includeTelemetry,
-    });
+    }).eq("id", user.id);
     setSavingPreferences(false);
     if (err) { setError(err.message); return; }
     setInfo("Preferensi notifikasi Telegram disimpan.");

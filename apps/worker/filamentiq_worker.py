@@ -15,7 +15,8 @@ import signal
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from threading import Lock
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock, Thread
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
@@ -43,6 +44,87 @@ CAMERA_TIMEOUT = max(2, int(os.getenv("CAMERA_TIMEOUT_SECONDS", "10")))
 PRINTER_IDS = {value.strip() for value in os.getenv("PRINTER_IDS", "").split(",") if value.strip()}
 HEADERS = {"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"}
 STOP = False
+MONITORING_STATES: dict[str, bool] = {}
+MONITORING_STATES_LOCK = Lock()
+CONTROL_TOKEN = os.getenv("MONITOR_CONTROL_TOKEN", "")
+CONTROL_ORIGINS = {value.strip() for value in os.getenv("MONITOR_CONTROL_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if value.strip()}
+MONITORING_DEFAULT_ENABLED = not CONTROL_TOKEN or os.getenv("MONITORING_START_PAUSED", "true").lower() not in ("1", "true", "yes", "on")
+
+
+class ControlHandler(BaseHTTPRequestHandler):
+    """Small localhost API so the web UI can pause/resume this LAN worker."""
+    server_version = "FilamentIQMonitor/1.0"
+
+    def _cors(self) -> None:
+        origin = self.headers.get("Origin")
+        if origin in CONTROL_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        if self.headers.get("Access-Control-Request-Private-Network") == "true":
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def _json(self, status: int, body: dict) -> None:
+        payload = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self._cors()
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _authorized(self) -> bool:
+        return bool(CONTROL_TOKEN) and self.headers.get("Authorization") == f"Bearer {CONTROL_TOKEN}"
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        origin = self.headers.get("Origin")
+        if origin not in CONTROL_ORIGINS:
+            self._json(403, {"error": "Origin is not allowed"})
+            return
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
+
+    def do_GET(self) -> None:  # noqa: N802
+        if not self._authorized():
+            self._json(401, {"error": "Unauthorized; configure the local control token"})
+            return
+        from urllib.parse import parse_qs, urlsplit
+        printer_id = parse_qs(urlsplit(self.path).query).get("printer_id", [""])[0]
+        with MONITORING_STATES_LOCK:
+            enabled = MONITORING_STATES.get(printer_id, MONITORING_DEFAULT_ENABLED) if printer_id else None
+        self._json(200, {"ok": True, "worker": "running", "printer_id": printer_id or None, "enabled": enabled})
+
+    def do_POST(self) -> None:  # noqa: N802
+        if self.path != "/v1/monitoring" or not self._authorized():
+            self._json(401 if not self._authorized() else 404, {"error": "Unauthorized or unknown endpoint"})
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(min(size, 4096)))
+            printer_id, enabled = payload.get("printer_id"), payload.get("enabled")
+            if not isinstance(printer_id, str) or not printer_id or not isinstance(enabled, bool):
+                raise ValueError("printer_id and boolean enabled are required")
+            with MONITORING_STATES_LOCK:
+                MONITORING_STATES[printer_id] = enabled
+            self._json(200, {"ok": True, "printer_id": printer_id, "enabled": enabled})
+        except (ValueError, json.JSONDecodeError) as error:
+            self._json(400, {"error": str(error)})
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        log.info("Monitor control: " + fmt, *args)
+
+
+def start_control_server() -> None:
+    if not CONTROL_TOKEN:
+        log.warning("Website controls disabled: set MONITOR_CONTROL_TOKEN in apps/worker/.env")
+        return
+    host = os.getenv("MONITOR_CONTROL_HOST", "127.0.0.1")
+    port = int(os.getenv("MONITOR_CONTROL_PORT", "8765"))
+    server = ThreadingHTTPServer((host, port), ControlHandler)
+    Thread(target=server.serve_forever, name="monitor-control", daemon=True).start()
+    log.info("Website monitoring controls listening on http://%s:%s", host, port)
 
 
 def stop(*_: Any) -> None:
@@ -480,12 +562,17 @@ def load_printers() -> list[dict]:
 def run() -> None:
     states: dict[str, dict] = {}
     telemetry_adapters: dict[str, tuple[tuple, Any]] = {}
+    start_control_server()
     log.info("FilamentIQ LAN camera worker started (poll=%ss, printer filter=%s)", POLL_SECONDS,
              ",".join(sorted(PRINTER_IDS)) if PRINTER_IDS else "all active printers")
     while not STOP:
         try:
             for printer in load_printers():
                 if STOP: break
+                with MONITORING_STATES_LOCK:
+                    monitoring_enabled = MONITORING_STATES.get(printer["id"], MONITORING_DEFAULT_ENABLED)
+                if not monitoring_enabled:
+                    continue
                 try:
                     credentials = rest("GET", "printer_credentials", params={"printer_id": f"eq.{printer['id']}", "select": "api_key,extra,updated_at", "limit": "1"}).json()
                     credential = credentials[0] if credentials else None

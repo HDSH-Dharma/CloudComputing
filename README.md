@@ -21,6 +21,7 @@ Owns the repo and the foundation everyone builds on. Lives in `supabase/`, `pack
 - [x] AI Material Usage Assistant backend: Gemini function calling, DB tools, step limit, result reuse, retries: `assistant-chat`
 - [x] Per-user AI quota (`use_assistant_quota`, shared by the assistant and the video demo)
 - [x] Video detection demo backend: `monitor-demo` (Gemini Vision on two frames, 20 s timeout)
+- [x] Supabase Realtime on every page: open tabs update when the user's data changes
 - [x] Phase 4: hardening, RLS audit, deployment fixes; help with chart queries if Flabianos is overloaded
 
 ### Maverick: Printer & monitoring pipeline
@@ -34,6 +35,7 @@ Owns the sensor-fusion core, since it depends on his physical printer. Lives in 
 - [x] Telegram bot webhook account linking (`/start CODE`), warning alerts, configurable snapshot delivery, and optional telemetry
 - [x] Worker safety: required `PRINTER_IDS`, Gemini key in a header, hourly cleanup of old snapshots/telemetry
 - [x] Worker unit tests (pytest) and a Python CI job
+- [x] Start/Pause monitoring from the website (local control endpoint with a token) and camera hand-off from the Overview preview
 - [ ] Test data: sample G-code, recorded/induced failures, real spool weigh-ins
 - [ ] Hardware setup for the final demo
 
@@ -69,9 +71,17 @@ Browser (Next.js on Domainesia VPS, PM2) ──supabase-js──► Supabase Pos
         └── POST /functions/v1/assistant-chat ── Gemini ◄─tools──┘
         └── POST /functions/v1/monitor-demo ── Gemini Vision (video demo, frames not stored)
 Telegram ──► /functions/v1/telegram-webhook (/start CODE links the chat)
-Printer (OctoPrint/Moonraker/Bambu) ──tunnel──► monitoring worker ──service role──► telemetry / snapshots / monitoring_events
+Printer (OctoPrint/Moonraker/Bambu) ──LAN──► monitoring worker ──service role──► telemetry / snapshots / monitoring_events
                                                         └── Gemini Vision (T-10 vs now) ──► Telegram (warning only)
+Supabase Realtime (RLS) ──► every open tab: monitoring streams new rows, other pages refresh their data
 ```
+
+### Realtime
+
+Tables in the `supabase_realtime` publication send each insert or update to the browser, and Realtime checks RLS first, so a user only receives their own rows.
+
+- **Monitoring** (`monitoring-live.tsx`): new `telemetry`, `snapshots` and `monitoring_events` rows go straight into the page state.
+- **Every other page** (`live-refresh.tsx`, mounted in the app layout): a change to the user's printers, spools, weigh-ins, G-code, jobs, chats or profile calls `router.refresh()`, so a second tab shows it within about a second. Realtime cannot filter deletes by owner, so deletes show when the tab is opened again.
 
 ## Repository layout
 

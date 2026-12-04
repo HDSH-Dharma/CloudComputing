@@ -21,7 +21,7 @@ Owns the repo and the foundation everyone builds on. Lives in `supabase/`, `pack
 - [x] AI Material Usage Assistant backend: Gemini function calling, DB tools, step limit, result reuse, retries: `assistant-chat`
 - [x] Per-user AI quota (`use_assistant_quota`, shared by the assistant and the video demo)
 - [x] Video detection demo backend: `monitor-demo` (Gemini Vision on two frames, 20 s timeout)
-- [ ] Phase 4: hardening, RLS audit, deployment fixes; help with chart queries if Flabianos is overloaded
+- [x] Phase 4: hardening, RLS audit, deployment fixes; help with chart queries if Flabianos is overloaded
 
 ### Maverick: Printer & monitoring pipeline
 Owns the sensor-fusion core, since it depends on his physical printer. Lives in `apps/worker/`.
@@ -58,7 +58,7 @@ Agreed contracts live in [`supabase/functions/_shared/contracts.ts`](supabase/fu
 | 1. Foundation | Printer API proof of concept, tunnel | ✅ Repo, CI/CD, VPS, schema, RLS, Auth | App shell, auth pages, mock data |
 | 2. Core features | Polling worker, Smart Trigger | ✅ G-code parser, ledger logic | Upload, inventory, weight-entry pages |
 | 3. AI & alerts | Gemini Vision, Telegram alerts | ✅ Function-calling assistant | Dashboard charts, monitoring view, chat UI |
-| 4. Integration & demo | End-to-end failure tests, demo setup | Hardening, RLS audit, deployment fixes | Polish, responsive fixes, demo flow |
+| 4. Integration & demo | End-to-end failure tests, demo setup | ✅ Hardening, RLS audit, deployment fixes | Polish, responsive fixes, demo flow |
 
 ## Architecture
 
